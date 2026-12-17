@@ -1,0 +1,39 @@
+{
+  "name": "world-data-hub",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "start:mock": "NODE_OPTIONS='--import ./tests/e2e/mock-upstream.mjs' next start"
+  },
+  "dependencies": {
+    "country-flag-icons": "^1.6.20",
+    "i18n-iso-countries": "^7.14.0",
+    "lucide-react": "^1.93.0",
+    "minisearch": "^7.2.0",
+    "next": "16.5.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-globe.gl": "^2.38.0",
+    "recharts": "^3.11.3",
+    "server-only": "^0.0.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/three": "^0.187.0",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.2",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  }
+}
