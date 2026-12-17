@@ -33,3 +33,14 @@ export function parseCsv(text: string): string[][] {
   }
   return rows;
 }
+
+type Cell = string | number | null | undefined;
+
+/** RFC-4180 CSV writer. Quotes fields with commas, quotes or line breaks. */
+export function toCsv(rows: Cell[][]): string {
+  const esc = (v: Cell) => {
+    const s = v === null || v === undefined ? "" : String(v);
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return rows.map((r) => r.map(esc).join(",")).join("\n") + "\n";
+}

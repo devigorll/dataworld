@@ -11,6 +11,7 @@ import type { SeriesResponse, SourceId } from "@/lib/shared/types";
 import { pivot, SeriesChart, SERIES_VARS } from "../charts/SeriesChart";
 import { Button, cx, Empty, ErrorNote, Skeleton, Tag } from "../ui";
 import { conceptDataset, SOURCE_SHORT } from "./CountryPanel";
+import { DownloadCsvButton } from "./DownloadCsvButton";
 import { CopyButton } from "./ResultsPanel";
 
 /** Sources whose series are Brazil-only or not country-scoped. */
@@ -389,6 +390,7 @@ export function DatasetPreview({ ds }: { ds: OpenDataset }) {
                     <Download size={13} /> Exportar prévia (CSV)
                   </Button>
                 )}
+                <DownloadCsvButton source={ds.ref.source} code={ds.ref.code} />
                 <CopyButton text={citation(data)} label="Copiar citação" />
               </div>
               <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-faint">

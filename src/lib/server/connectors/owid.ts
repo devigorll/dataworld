@@ -3,7 +3,7 @@ import { CONCEPTS } from "@/data/catalog";
 import { countryByIso3 } from "@/lib/shared/countries";
 import { upstreamQueryText } from "@/lib/shared/query";
 import type { DatasetResult, SeriesPoint, SeriesResponse } from "@/lib/shared/types";
-import { getJson, getText } from "../http";
+import { getJson, getText, UpstreamError } from "../http";
 import { parseCsv } from "./csv";
 import type { Connector, SearchContext, SeriesRequest } from "./types";
 import { guessCategory, truncate } from "./util";
@@ -197,6 +197,29 @@ export const owid: Connector = {
       ].filter(Boolean) as string[],
       frequency: iYear >= 0 && header[iYear] === "day" ? "daily" : "annual",
     };
+  },
+
+  async download(ref) {
+    const slug = ref.code;
+    if (!/^[a-z0-9-]+$/i.test(slug)) throw new Error("Slug OWID inválido.");
+    // The chart's full CSV (all entities, all years), streamed through unchanged.
+    const url = `${SITE}/grapher/${slug}.csv`;
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        headers: { "User-Agent": "WorldDataHub/1.0 (+open-data explorer)", Accept: "text/csv" },
+        signal: AbortSignal.timeout(60000),
+        cache: "no-store",
+      });
+    } catch (e) {
+      const timeout = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+      throw new UpstreamError(timeout ? "Tempo limite excedido" : "Falha de rede", undefined, url, timeout ? "timeout" : "network");
+    }
+    if (res.status === 403) {
+      throw new Error("A OWID não permite redistribuir os dados deste gráfico (dados de terceiros). Baixe-os na página da fonte original.");
+    }
+    if (!res.ok || !res.body) throw new UpstreamError(`HTTP ${res.status}`, res.status, url, "http");
+    return { filename: `owid_${slug}.csv`, body: res.body, upstreamUrl: url };
   },
 
   async ping() {
