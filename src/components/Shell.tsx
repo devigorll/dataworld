@@ -222,10 +222,10 @@ export function Shell() {
       <div className="absolute bottom-4 left-4 flex flex-col gap-2 font-mono text-[10.5px] uppercase tracking-wider text-faint">
         <div className="flex items-center gap-3">
           <span className="flex items-center gap-1.5">
-            <span className="h-2 w-2 bg-accent" /> Selecionado
+            <span className="h-2 w-2 bg-[var(--hl)]" /> Selecionado
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-2 w-2 bg-accent-2" /> Comparação
+            <span className="h-2 w-2 bg-[var(--hl-2)]" /> Comparação
           </span>
         </div>
       </div>

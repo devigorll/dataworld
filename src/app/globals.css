@@ -63,6 +63,18 @@
   color-scheme: light;
 }
 
+/* Globe highlight (selected / compared countries). Only the globe and its legend use these;
+   the app-wide --accent (buttons, logo) is unchanged. */
+:root,
+[data-theme="dark"] {
+  --hl: #4d9bff;
+  --hl-2: #b4b6ba;
+}
+[data-theme="light"] {
+  --hl: #1f6fe0;
+  --hl-2: #55575b;
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-elev: var(--bg-elev);
