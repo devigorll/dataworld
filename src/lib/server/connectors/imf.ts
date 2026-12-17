@@ -3,6 +3,7 @@ import { CONCEPTS } from "@/data/catalog";
 import { countryByIso3 } from "@/lib/shared/countries";
 import type { DatasetResult, SeriesPoint, SeriesResponse } from "@/lib/shared/types";
 import { getJson, memo } from "../http";
+import { toCsv } from "./csv";
 import type { Connector, SearchContext, SeriesRequest } from "./types";
 import { buildIndex, guessCategory, searchIndex, truncate } from "./util";
 
@@ -147,6 +148,31 @@ export const imf: Connector = {
       ].filter(Boolean) as string[],
       frequency: "annual",
     };
+  },
+
+  async download(ref) {
+    const code = ref.code;
+    if (!/^[A-Za-z0-9_]+$/.test(code)) throw new Error("Código IMF inválido.");
+    // Same request as the preview: the DataMapper returns every economy for the indicator.
+    const url = `${API}/${code}`;
+    const res = await getJson<{ values?: Record<string, Record<string, Record<string, number | null>>> }>(url, {
+      timeoutMs: 30000,
+      ttlMs: 6 * 3600 * 1000,
+    });
+    const byCountry = res.values?.[code];
+    if (!byCountry) throw new Error("O FMI não retornou valores para este indicador.");
+    let label: string | undefined;
+    try {
+      label = (await indicators()).map.get(code)?.label?.trim();
+    } catch {
+      /* optional */
+    }
+    const out: (string | number | null)[][] = [["entity", "entity_name", "indicator_code", "indicator_name", "year", "value"]];
+    for (const [entity, series] of Object.entries(byCountry)) {
+      const name = countryByIso3(entity)?.name ?? entity;
+      for (const [year, value] of Object.entries(series ?? {})) out.push([entity, name, code, label ?? code, year, value ?? null]);
+    }
+    return { filename: `imf_${code}.csv`, body: toCsv(out), upstreamUrl: url };
   },
 
   async ping() {

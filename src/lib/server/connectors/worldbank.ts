@@ -3,6 +3,7 @@ import { CONCEPTS } from "@/data/catalog";
 import { countryByIso3 } from "@/lib/shared/countries";
 import type { DatasetResult, SeriesPoint, SeriesResponse } from "@/lib/shared/types";
 import { getJson, memo } from "../http";
+import { toCsv } from "./csv";
 import type { Connector, SearchContext, SeriesRequest } from "./types";
 import { buildIndex, guessCategory, searchIndex, truncate } from "./util";
 
@@ -190,6 +191,26 @@ export const worldbank: Connector = {
       license: LICENSE,
       frequency: "annual",
     };
+  },
+
+  async download(ref) {
+    const code = ref.code;
+    if (!/^[A-Za-z0-9._]+$/.test(code)) throw new Error("Código World Bank inválido.");
+    // All economies and aggregates, all years. Verified live (dez/2026): SP.POP.TOTL returns
+    // 17.556 rows in a single page with per_page=20000.
+    const base = `${API}/country/all/indicator/${encodeURIComponent(code)}?format=json&per_page=20000`;
+    const opts = { timeoutMs: 45000, ttlMs: 6 * 3600 * 1000 };
+    const first = await getJson<WbPage<WbDataRow>>(base, opts);
+    const meta = first[0] as WbPage<WbDataRow>[0] & { message?: { value: string }[] };
+    if (meta?.message) throw new Error(meta.message?.[0]?.value ?? "Indicador não encontrado no World Bank.");
+    let rows = first[1] ?? [];
+    for (let p = 2; p <= Math.min(meta?.pages ?? 1, 5); p++) {
+      const page = await getJson<WbPage<WbDataRow>>(`${base}&page=${p}`, opts);
+      rows = rows.concat(page[1] ?? []);
+    }
+    const out: (string | number | null)[][] = [["country_iso3", "country_name", "indicator_code", "indicator_name", "year", "value"]];
+    for (const r of rows) out.push([r.countryiso3code || r.country.id, r.country.value, r.indicator.id, r.indicator.value, r.date, r.value]);
+    return { filename: `worldbank_${code}.csv`, body: toCsv(out), upstreamUrl: base };
   },
 
   async ping() {

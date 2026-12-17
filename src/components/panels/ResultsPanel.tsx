@@ -10,6 +10,7 @@ import { allCountries, countryByIso3 } from "@/lib/shared/countries";
 import type { AccessType, CategoryId, DatasetResult, FileFormat, SearchResponse, SourceId } from "@/lib/shared/types";
 import { AccessBadge, Button, cx, Empty, ErrorNote, Skeleton, Tag } from "../ui";
 import { SOURCE_SHORT } from "./CountryPanel";
+import { DownloadCsvButton } from "./DownloadCsvButton";
 
 export function CopyButton({ text, label = "Copiar endereço da API" }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
@@ -91,6 +92,7 @@ export function ResultCard({ r, onPreview }: { r: DatasetResult; onPreview?: () 
             </Button>
           </a>
         )}
+        {r.series && <DownloadCsvButton source={r.series.source} code={r.series.code} label="Baixar CSV" />}
         {r.links.docs && (
           <a href={r.links.docs} target="_blank" rel="noopener noreferrer">
             <Button size="sm" variant="ghost" tabIndex={-1}>
