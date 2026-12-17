@@ -1,6 +1,6 @@
 "use client";
 
-import { Database, GitCompare, Globe2, Moon, RotateCcw, Search, Sun, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Database, GitCompare, Globe2, Moon, RotateCcw, Search, Sun, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import { CATEGORIES, CONCEPTS } from "@/data/catalog";
@@ -40,11 +40,15 @@ function useIsDesktop() {
 }
 
 function useGeo() {
-  const [geo, setGeo] = useState<{ features: CountryFeature[]; dots: CountryFeature[] } | null>(null);
+  const [geo, setGeo] = useState<{ features: CountryFeature[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    Promise.all([fetch("/geo/countries-50m.json").then((r) => r.json()), fetch("/geo/countries-110m.json").then((r) => r.json())])
-      .then(([a, b]) => setGeo({ features: a.features, dots: b.features }))
+    fetch("/geo/countries-50m.json")
+      .then((r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json();
+      })
+      .then((a) => setGeo({ features: a.features }))
       .catch(() => setError("Não foi possível carregar a geometria dos países."));
   }, []);
   return { geo, error };
@@ -69,6 +73,101 @@ function ThemeToggle() {
       title={theme === "dark" ? "Tema claro" : "Tema escuro"}
     >
       {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+    </button>
+  );
+}
+
+type Accent = "blue" | "red";
+const ACCENTS: { id: Accent; label: string }[] = [
+  { id: "blue", label: "Azul" },
+  { id: "red", label: "Vermelho" },
+];
+
+/** Accent colour preference (blue / red). Stored next to the theme and applied before paint. */
+function AccentToggle() {
+  const [accent, setAccent] = useState<Accent>("blue");
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read the accent applied by the pre-paint script
+    setAccent(document.documentElement.dataset.accent === "red" ? "red" : "blue");
+  }, []);
+  return (
+    <div className="flex h-9 border border-line-strong" role="radiogroup" aria-label="Cor de destaque">
+      {ACCENTS.map((a, i) => (
+        <button
+          key={a.id}
+          role="radio"
+          aria-checked={accent === a.id}
+          onClick={() => {
+            document.documentElement.dataset.accent = a.id;
+            localStorage.setItem("wdh-accent", a.id);
+            setAccent(a.id);
+          }}
+          className={cx(
+            "group flex w-6 items-center justify-center transition-colors sm:w-8",
+            i > 0 && "border-l border-line-strong",
+            accent === a.id ? "bg-panel-2" : "hover:bg-panel-2",
+          )}
+          aria-label={`Destaque ${a.label.toLowerCase()}`}
+          title={`Cor de destaque: ${a.label.toLowerCase()}`}
+        >
+          <span
+            data-accent-swatch={a.id}
+            className={cx(
+              "h-2.5 w-2.5 rounded-full transition-[opacity,box-shadow]",
+              accent === a.id ? "opacity-100 ring-1 ring-fg/50 ring-offset-2 ring-offset-panel-2" : "opacity-60 group-hover:opacity-100",
+            )}
+          />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type PanelState = { left: boolean; right: boolean };
+const PANELS_KEY = "wdh-panels";
+
+/** Open / closed state of the two desktop side panels, remembered between visits. */
+function usePanels() {
+  const [panels, setPanels] = useState<PanelState>({ left: true, right: true });
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PANELS_KEY) ?? "null") as Partial<PanelState> | null;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- restore the saved layout after hydration
+      if (saved) setPanels({ left: saved.left !== false, right: saved.right !== false });
+    } catch {
+      /* ignore malformed storage */
+    }
+  }, []);
+  const toggle = (side: keyof PanelState) =>
+    setPanels((p) => {
+      const next = { ...p, [side]: !p[side] };
+      try {
+        localStorage.setItem(PANELS_KEY, JSON.stringify(next));
+      } catch {
+        /* storage unavailable */
+      }
+      return next;
+    });
+  return { panels, toggle };
+}
+
+/** Discreet arrow tab on the inner edge of a side panel; collapses / expands it. */
+function PanelToggle({ side, open, onToggle }: { side: "left" | "right"; open: boolean; onToggle: () => void }) {
+  const label = `${open ? "Recolher" : "Expandir"} painel ${side === "left" ? "esquerdo" : "direito"}`;
+  const pointsLeft = side === "left" ? open : !open;
+  return (
+    <button
+      onClick={onToggle}
+      aria-expanded={open}
+      aria-controls={`panel-${side}`}
+      aria-label={label}
+      title={label}
+      className={cx(
+        "absolute top-1/2 z-20 flex h-12 w-5 -translate-y-1/2 items-center justify-center border border-line-strong bg-panel/85 text-muted backdrop-blur transition-colors hover:bg-panel-2 hover:text-fg",
+        side === "left" ? "left-0 border-l-0" : "right-0 border-r-0",
+      )}
+    >
+      {pointsLeft ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}
     </button>
   );
 }
@@ -160,6 +259,7 @@ export function Shell() {
   const [hover, setHover] = useState<CountryFeature | null>(null);
   const [mobileSearch, setMobileSearch] = useState(false);
   const desktop = useIsDesktop();
+  const { panels, toggle: togglePanel } = usePanels();
   const featMap = useMemo(() => new Map((geo?.features ?? []).map((f) => [f.properties.iso3, f])), [geo]);
 
   // Esc returns to the global view
@@ -202,7 +302,7 @@ export function Shell() {
   const globeBlock = (
     <section className="relative h-full min-h-0 overflow-hidden" aria-label="Globo">
       <div className="grid-bg pointer-events-none absolute inset-0" />
-      {geo && <GlobeView features={geo.features} dots={geo.dots} onHover={setHover} />}
+      {geo && <GlobeView features={geo.features} onHover={setHover} />}
       {geoError && <p className="absolute inset-0 flex items-center justify-center text-[13px] text-danger">{geoError}</p>}
 
       {/* readout: hovered / selected */}
@@ -229,6 +329,12 @@ export function Shell() {
           </span>
         </div>
       </div>
+      {desktop && (
+        <>
+          <PanelToggle side="left" open={panels.left} onToggle={() => togglePanel("left")} />
+          <PanelToggle side="right" open={panels.right} onToggle={() => togglePanel("right")} />
+        </>
+      )}
       <div className="absolute bottom-4 right-4 flex gap-2">
         {(country || compare.length > 0) && (
           <button
@@ -268,6 +374,7 @@ export function Shell() {
             <Search size={15} />
           </button>
           <NavTabs />
+          <AccentToggle />
           <ThemeToggle />
         </div>
       </header>
@@ -289,10 +396,14 @@ export function Shell() {
 
       {/* Desktop / large tablet: three columns. Only one layout is mounted so there is a single WebGL context. */}
       {desktop === true && (
-        <main className="grid min-h-0 flex-1 grid-cols-[340px_minmax(0,1fr)_400px] xl:grid-cols-[372px_minmax(0,1fr)_456px]">
-          <aside className="min-h-0 overflow-hidden border-r border-line bg-panel">{left}</aside>
+        <main className="workspace min-h-0 flex-1" data-left={panels.left ? "open" : "closed"} data-right={panels.right ? "open" : "closed"}>
+          <aside id="panel-left" className="side-panel" data-side="left" data-state={panels.left ? "open" : "closed"} inert={!panels.left}>
+            <div className="side-panel-inner overflow-hidden border-r border-line bg-panel">{left}</div>
+          </aside>
           {globeBlock}
-          <aside className="min-h-0 overflow-hidden border-l border-line bg-panel">{right}</aside>
+          <aside id="panel-right" className="side-panel" data-side="right" data-state={panels.right ? "open" : "closed"} inert={!panels.right}>
+            <div className="side-panel-inner overflow-hidden border-l border-line bg-panel">{right}</div>
+          </aside>
         </main>
       )}
 

@@ -7,7 +7,6 @@ import { useApp } from "@/lib/client/store";
 import {
   R,
   buildBorders,
-  buildDots,
   buildGraticule,
   buildHitIndex,
   buildLabels,
@@ -36,8 +35,6 @@ export interface CountryFeature {
 
 interface Props {
   features: CountryFeature[];
-  /** Low-res outlines (110m). The dotted land is now derived from `features`; kept for API compatibility. */
-  dots?: CountryFeature[];
   onHover?: (f: CountryFeature | null) => void;
 }
 
@@ -58,19 +55,19 @@ function usePalette() {
   const [key, setKey] = useState<string>("dark");
   useEffect(() => {
     const el = document.documentElement;
-    const update = () => setKey(el.dataset.theme ?? "dark");
+    const update = () => setKey(`${el.dataset.theme ?? "dark"}:${el.dataset.accent ?? "blue"}`);
     update();
     const mo = new MutationObserver(update);
-    mo.observe(el, { attributes: true, attributeFilter: ["data-theme"] });
+    mo.observe(el, { attributes: true, attributeFilter: ["data-theme", "data-accent"] });
     return () => mo.disconnect();
   }, []);
   return useMemo(() => {
     if (typeof window === "undefined") return null;
-    const theme = key;
+    const theme = key.split(":")[0];
     return {
       theme,
       globe: readVar("--globe") || "#121316",
-      dot: readVar("--globe-dot") || "rgba(236,234,229,.78)",
+      land: readVar("--globe-land") || "#2a2b2e",
       hover: readVar("--globe-hover") || "rgba(236,234,229,.16)",
       hl: readVar("--hl") || "#4d9bff",
       hl2: readVar("--hl-2") || readVar("--fg-muted") || "#9a9b9e",
@@ -186,19 +183,22 @@ export default function GlobeView({ features, onHover }: Props) {
   const hitTest = useMemo(() => buildHitIndex(features), [features]);
   const byIso = useMemo(() => new Map(features.map((f) => [f.properties.iso3, f])), [features]);
 
+  // Only the globe / land tones matter here: switching the accent colour must not rebuild them
+  const globeColor = palette?.globe;
+  const landColor = palette?.land;
   const material = useMemo(() => {
-    if (!palette) return undefined;
-    return new THREE.MeshPhongMaterial({ color: new THREE.Color(palette.globe), shininess: 6, specular: new THREE.Color("#222222") });
-  }, [palette]);
+    if (!globeColor) return undefined;
+    return new THREE.MeshPhongMaterial({ color: new THREE.Color(globeColor), shininess: 6, specular: new THREE.Color("#222222") });
+  }, [globeColor]);
   useEffect(() => () => material?.dispose(), [material]);
 
   // Land texture needs the renderer (anisotropy), so it is attached once the globe is ready
   useEffect(() => {
     const g = globeRef.current;
-    if (!g || !ready || !material || !land) return;
-    // ocean keeps the original globe tone; land is a slightly lifted grey of the same palette
-    const ocean = new THREE.Color(palette!.globe);
-    const ground = ocean.clone().lerp(new THREE.Color(palette!.fg), palette!.theme === "light" ? 0.07 : 0.055);
+    if (!g || !ready || !material || !land || !globeColor || !landColor) return;
+    // ocean keeps the original globe tone; land is a solid, discreet grey of the same palette
+    const ocean = new THREE.Color(globeColor);
+    const ground = new THREE.Color(landColor);
     const tex = landTexture(land, `#${ocean.getHexString()}`, `#${ground.getHexString()}`, g.renderer() as THREE.WebGLRenderer);
     // mutate the material through the scene (the one passed as globeMaterial)
     let mat: THREE.MeshPhongMaterial | null = null;
@@ -215,7 +215,7 @@ export default function GlobeView({ features, onHover }: Props) {
       target.map = null;
       tex.dispose();
     };
-  }, [ready, material, land, palette]);
+  }, [ready, material, land, globeColor, landColor]);
 
   /* ---------------------------------------------------------------------------------- */
   /* Render-loop management: pause when idle, off-screen or hidden                      */
@@ -244,11 +244,10 @@ export default function GlobeView({ features, onHover }: Props) {
   }, [ready, loop]);
 
   /* ---------------------------------------------------------------------------------- */
-  /* Custom layers: dotted land, borders, graticule, names                              */
+  /* Custom layers: borders, graticule, names (land fill lives in the globe texture)    */
   /* ---------------------------------------------------------------------------------- */
 
   const layers = useRef<{
-    dots?: THREE.Points;
     borders?: THREE.LineSegments;
     grid?: THREE.LineSegments;
     labels?: LabelLayer;
@@ -263,19 +262,17 @@ export default function GlobeView({ features, onHover }: Props) {
     const L = layers.current;
     const noRaycast = () => {};
 
-    L.dots = buildDots(land.isLand);
     L.borders = buildBorders(features);
     L.grid = buildGraticule();
-    const objs: THREE.Object3D[] = [L.dots, L.borders, L.grid];
+    const objs: THREE.Object3D[] = [L.borders, L.grid];
 
     // Per-frame uniforms (viewport size / DPR may change, e.g. adaptive resolution)
     const sz = new THREE.Vector2();
     let last = 0;
     const samples: number[] = [];
-    L.dots.onBeforeRender = (r) => {
+    L.borders.onBeforeRender = (r) => {
       r.getSize(sz);
       const dpr = r.getPixelRatio();
-      (L.dots!.material as THREE.ShaderMaterial).uniforms.uBufferH.value = sz.y * dpr;
       if (L.labels) (L.labels.mesh.material as THREE.ShaderMaterial).uniforms.uViewH.value = sz.y;
 
       // Adaptive resolution: if frames are consistently slow, step the pixel ratio down.
@@ -321,13 +318,9 @@ export default function GlobeView({ features, onHover }: Props) {
   // Theme / colours: only uniforms change, geometry is untouched
   useEffect(() => {
     const L = layers.current;
-    if (!palette || !L.dots) return;
+    if (!palette || !L.borders) return;
     const fg = parseColor(palette.fg);
-    const dot = parseColor(palette.dot);
     const light = palette.theme === "light";
-    const dm = L.dots.material as THREE.ShaderMaterial;
-    dm.uniforms.uColor.value.copy(dot.color);
-    dm.uniforms.uOpacity.value = dot.alpha * (light ? 0.75 : 0.7);
     const bm = L.borders!.material as THREE.LineBasicMaterial;
     bm.color.copy(fg.color);
     bm.opacity = light ? 0.55 : 0.6;
@@ -630,50 +623,49 @@ export default function GlobeView({ features, onHover }: Props) {
   return (
     <div ref={wrapRef} className="relative h-full w-full" data-testid="globe" aria-label="Globo interativo dos países">
       {size.w > 0 && (
-        <Globe
-          ref={globeRef}
-          width={size.w}
-          height={size.h}
-          rendererConfig={rendererConfig}
-          backgroundColor="rgba(0,0,0,0)"
-          globeMaterial={material}
-          showAtmosphere
-          atmosphereColor={palette.theme === "dark" ? "#9aa3ad" : "#9a9890"}
-          atmosphereAltitude={0.12}
-          onGlobeReady={onReady}
-          // Hover / click are resolved analytically (see pointer effect); the library's
-          // per-frame raycast over every scene object is switched off.
-          enablePointerInteraction={false}
-          // Highlight layer: only selected / compared / hovered countries become meshes
-          polygonsData={active}
-          polygonGeoJsonGeometry={geometryOf}
-          polygonCapColor={capColor}
-          polygonSideColor={sideColor}
-          polygonStrokeColor={strokeColor}
-          polygonAltitude={altitude}
-          polygonsTransitionDuration={280}
-          // Labels for selected / compared
-          htmlElementsData={labels}
-          htmlAltitude={0.03}
-          htmlElement={htmlElement}
-          htmlTransitionDuration={0}
-          // Comparison arcs
-          arcsData={arcs}
-          arcColor={arcColor}
-          arcStroke={0.5}
-          arcAltitudeAutoScale={0.45}
-          arcDashLength={0.35}
-          arcDashGap={0.15}
-          arcDashAnimateTime={2600}
-          arcsTransitionDuration={600}
-        />
+        // centred, so that while a side panel slides (canvas resized one frame behind the
+        // container) the globe stays in the middle of the free space instead of drifting
+        <div className="absolute inset-0 flex items-center justify-center">
+          <Globe
+            ref={globeRef}
+            width={size.w}
+            height={size.h}
+            rendererConfig={rendererConfig}
+            backgroundColor="rgba(0,0,0,0)"
+            globeMaterial={material}
+            showAtmosphere
+            atmosphereColor={palette.theme === "dark" ? "#9aa3ad" : "#9a9890"}
+            atmosphereAltitude={0.12}
+            onGlobeReady={onReady}
+            // Hover / click are resolved analytically (see pointer effect); the library's
+            // per-frame raycast over every scene object is switched off.
+            enablePointerInteraction={false}
+            // Highlight layer: only selected / compared / hovered countries become meshes
+            polygonsData={active}
+            polygonGeoJsonGeometry={geometryOf}
+            polygonCapColor={capColor}
+            polygonSideColor={sideColor}
+            polygonStrokeColor={strokeColor}
+            polygonAltitude={altitude}
+            polygonsTransitionDuration={280}
+            // Labels for selected / compared
+            htmlElementsData={labels}
+            htmlAltitude={0.03}
+            htmlElement={htmlElement}
+            htmlTransitionDuration={0}
+            // Comparison arcs
+            arcsData={arcs}
+            arcColor={arcColor}
+            arcStroke={0.5}
+            arcAltitudeAutoScale={0.45}
+            arcDashLength={0.35}
+            arcDashGap={0.15}
+            arcDashAnimateTime={2600}
+            arcsTransitionDuration={600}
+          />
+        </div>
       )}
-      <div
-        ref={tipRef}
-        className="pointer-events-none absolute left-0 top-0 z-10"
-        style={{ visibility: "hidden", willChange: "transform" }}
-        role="tooltip"
-      />
+      <div ref={tipRef} className="pointer-events-none absolute left-0 top-0 z-10" style={{ visibility: "hidden", willChange: "transform" }} role="tooltip" />
     </div>
   );
 }

@@ -27,7 +27,7 @@ navegador (Next.js, React)            servidor (rotas /api)                 font
 | `src/lib/server/country.ts` | Perfil do país e visão por categoria (últimos valores) |
 | `src/app/api/*` | Rotas HTTP com cabeçalhos de cache |
 | `src/components/` | Globo, painéis, gráficos e componentes de interface |
-| `public/geo/` | Fronteiras do Natural Earth (domínio público), em 110m para os pontos e 50m para a interação |
+| `public/geo/` | Fronteiras do Natural Earth (domínio público), em 50m para o preenchimento, as fronteiras e a interação (110m mantido como alternativa leve) |
 
 ## Como adicionar uma fonte
 
