@@ -14,14 +14,12 @@
   --fg: #eceae5;
   --fg-muted: #9a9b9e;
   --fg-faint: #65676b;
-  --accent: #d6f26a; /* selected country, primary actions */
-  --accent-ink: #0b0c0d;
   --accent-2: #6fd3e6; /* comparison countries */
   --warn: #f2b36a;
   --danger: #f0817a;
   --ok: #8fd694;
   --globe: #121316;
-  --globe-dot: rgba(236, 234, 229, 0.78);
+  --globe-land: #2a2b2e; /* solid country fill */
   --globe-hover: rgba(236, 234, 229, 0.16);
   --shadow: 0 1px 0 rgba(255, 255, 255, 0.03), 0 20px 40px -24px rgba(0, 0, 0, 0.7);
   /* chart series: validated categorical slots (dataviz reference palette, dark steps) */
@@ -44,14 +42,12 @@
   --fg: #141517;
   --fg-muted: #5e6064;
   --fg-faint: #8f9195;
-  --accent: #4d6b00;
-  --accent-ink: #f8f7f4;
   --accent-2: #00788c;
   --warn: #a45a00;
   --danger: #b3261e;
   --ok: #2e7d32;
   --globe: #e6e4de;
-  --globe-dot: rgba(20, 21, 23, 0.72);
+  --globe-land: #d0cdc5;
   --globe-hover: rgba(20, 21, 23, 0.1);
   --shadow: 0 1px 0 rgba(255, 255, 255, 0.6), 0 18px 36px -24px rgba(20, 21, 23, 0.25);
   --series-1: #257de0;
@@ -63,15 +59,36 @@
   color-scheme: light;
 }
 
-/* Globe highlight (selected / compared countries). Only the globe and its legend use these;
-   the app-wide --accent (buttons, logo) is unchanged. */
+/* Accent colour (user preference, `data-accent` on <html>; blue is the default).
+   Drives primary actions, selections, indicators and the selected country on the globe.
+   Each tone is tuned per theme for contrast with its ink and with the background. */
+:root,
+[data-accent="blue"] {
+  --accent: #4d9bff;
+  --accent-ink: #0b0c0d;
+}
+[data-accent="red"] {
+  --accent: #f06a6a;
+  --accent-ink: #0b0c0d;
+}
+[data-theme="light"],
+[data-theme="light"][data-accent="blue"] {
+  --accent: #1f6fe0;
+  --accent-ink: #f8f7f4;
+}
+[data-theme="light"][data-accent="red"] {
+  --accent: #c8323c;
+  --accent-ink: #f8f7f4;
+}
+
+/* Globe highlight: selected country follows the accent, comparison stays neutral grey. */
 :root,
 [data-theme="dark"] {
-  --hl: #4d9bff;
+  --hl: var(--accent);
   --hl-2: #b4b6ba;
 }
 [data-theme="light"] {
-  --hl: #1f6fe0;
+  --hl: var(--accent);
   --hl-2: #55575b;
 }
 
@@ -166,6 +183,64 @@ body {
   opacity: 0.6;
 }
 
+/* Desktop workspace: left panel · globe · right panel. Each side panel collapses
+   independently; the column width animates so the globe grows smoothly, while the panel
+   content keeps its width and slides out with its edge (no text reflow). */
+.workspace {
+  --lw-open: 340px;
+  --rw-open: 400px;
+  --lw: var(--lw-open);
+  --rw: var(--rw-open);
+  display: grid;
+  grid-template-columns: var(--lw) minmax(0, 1fr) var(--rw);
+  transition: grid-template-columns 320ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@media (min-width: 1280px) {
+  .workspace {
+    --lw-open: 372px;
+    --rw-open: 456px;
+  }
+}
+.workspace[data-left="closed"] {
+  --lw: 0px;
+}
+.workspace[data-right="closed"] {
+  --rw: 0px;
+}
+.side-panel {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+.side-panel > .side-panel-inner {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  transition:
+    transform 320ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 220ms ease;
+}
+.side-panel[data-side="left"] > .side-panel-inner {
+  left: 0;
+  width: var(--lw-open);
+}
+.side-panel[data-side="right"] > .side-panel-inner {
+  right: 0;
+  width: var(--rw-open);
+}
+.side-panel[data-state="closed"] > .side-panel-inner {
+  opacity: 0;
+  transition:
+    transform 320ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 220ms ease 100ms;
+}
+.side-panel[data-side="left"][data-state="closed"] > .side-panel-inner {
+  transform: translateX(-100%);
+}
+.side-panel[data-side="right"][data-state="closed"] > .side-panel-inner {
+  transform: translateX(100%);
+}
+
 @keyframes fade-up {
   from {
     opacity: 0;
@@ -216,4 +291,18 @@ body {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Accent swatches in the header always show their own colour, whatever the current accent. */
+[data-accent-swatch="blue"] {
+  background: #4d9bff;
+}
+[data-accent-swatch="red"] {
+  background: #f06a6a;
+}
+[data-theme="light"] [data-accent-swatch="blue"] {
+  background: #1f6fe0;
+}
+[data-theme="light"] [data-accent-swatch="red"] {
+  background: #c8323c;
 }

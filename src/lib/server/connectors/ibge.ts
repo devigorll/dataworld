@@ -2,7 +2,7 @@ import "server-only";
 import { CONCEPTS } from "@/data/catalog";
 import { countryByIso3 } from "@/lib/shared/countries";
 import type { DatasetResult, SeriesPoint, SeriesResponse } from "@/lib/shared/types";
-import { getJson, memo } from "../http";
+import { describeError, getJson, memo } from "../http";
 import type { Connector, SearchContext, SeriesRequest } from "./types";
 import { buildIndex, guessCategory, searchIndex } from "./util";
 
@@ -111,11 +111,16 @@ export const ibge: Connector = {
     if (!req.countries.length) throw new Error("Selecione ao menos um país.");
     const pairs = req.countries.map((iso3) => ({ iso3, iso2: countryByIso3(iso3)?.iso2 })).filter((p) => p.iso2);
     const urls = pairs.map((p) => `${API}/v1/paises/${p.iso2}/indicadores/${id}`);
-    const responses = await Promise.all(urls.map((u) => getJson<IbgeIndicatorData[]>(u, { timeoutMs: 15000, ttlMs: 12 * 3600 * 1000 })));
+    if (!pairs.length) throw new Error("Nenhum dos países selecionados é reconhecido pelo IBGE.");
+    // One request per country: a single failing country must not hide the others' data
+    const settled = await Promise.allSettled(urls.map((u) => getJson<IbgeIndicatorData[]>(u, { timeoutMs: 15000, ttlMs: 12 * 3600 * 1000 })));
+    const failed = settled.flatMap((r, i) => (r.status === "rejected" ? [{ iso3: pairs[i].iso3, reason: r.reason }] : []));
+    if (failed.length === settled.length) throw failed[0].reason;
     const points: SeriesPoint[] = [];
     let meta: IbgeIndicatorData | undefined;
-    responses.forEach((r, i) => {
-      const d = r[0];
+    settled.forEach((res, i) => {
+      if (res.status !== "fulfilled") return;
+      const d = res.value[0];
       if (!d) return;
       meta = meta ?? d;
       for (const s of d.series ?? []) {
@@ -144,6 +149,7 @@ export const ibge: Connector = {
       license: LICENSE,
       notes: [
         'O IBGE compila estes indicadores a partir de organismos internacionais; alguns períodos são agregados (ex.: "2015-2020") e foram ordenados pelo ano inicial.',
+        ...failed.map((f) => `${countryByIso3(f.iso3)?.name ?? f.iso3}: dados indisponíveis no IBGE (${describeError(f.reason)})`),
       ],
       frequency: "annual",
     };

@@ -141,6 +141,8 @@ export function describeError(e: unknown): string {
     if (e.status === 429) return "Limite de requisições da fonte atingido (HTTP 429). Tente novamente mais tarde.";
     if (e.status && e.status >= 500) return `A fonte está indisponível no momento (HTTP ${e.status}).`;
     if (e.kind === "parse") return "A fonte retornou um formato inesperado.";
+    // Other 4xx (400, 406, 422…): the source answered and rejected the query — not a network failure
+    if (e.kind === "http" && e.status) return `A fonte recusou a consulta (HTTP ${e.status}).`;
     return "Falha de rede ao consultar a fonte.";
   }
   return e instanceof Error ? e.message : "Erro desconhecido.";

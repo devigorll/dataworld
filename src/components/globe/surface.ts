@@ -2,8 +2,8 @@
  * Static geographic layers for the main globe, built once and drawn with a handful of
  * GPU-friendly objects instead of hundreds of per-country meshes:
  *
- *  - land/ocean texture (equirectangular raster of the 1:50m Natural Earth polygons)
- *  - dotted land: a single THREE.Points cloud (1 draw call, sized/faded in the shader)
+ *  - land/ocean texture (equirectangular raster of the 1:50m Natural Earth polygons): countries
+ *    are a solid, discreet grey fill painted on the globe material itself (0 extra draw calls)
  *  - country borders + coastlines: a single merged THREE.LineSegments (1 draw call)
  *  - graticule (lat/lng grid): a single THREE.LineSegments (1 draw call)
  *  - country names: one merged mesh of curved quads sampling a single-channel text atlas
@@ -50,14 +50,17 @@ export function parseColor(input: string): { color: THREE.Color; alpha: number }
   if (hex8) return { color: new THREE.Color(`#${hex8[1]}`), alpha: parseInt(hex8[2], 16) / 255 };
   const m = input.match(/rgba?\(([^)]+)\)/i);
   if (m) {
-    const [r, g, b, a] = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+    const [r, g, b, a] = m[1]
+      .split(/[\s,/]+/)
+      .filter(Boolean)
+      .map(Number);
     return { color: new THREE.Color(r / 255, g / 255, b / 255).convertSRGBToLinear(), alpha: Number.isFinite(a) ? a : 1 };
   }
   return { color: new THREE.Color(input), alpha: 1 };
 }
 
 /* ------------------------------------------------------------------------------------ */
-/* Land raster: used both as the globe texture (gray land / deep ocean) and as dot mask  */
+/* Land raster: the globe texture (solid grey land / deep ocean)                         */
 /* ------------------------------------------------------------------------------------ */
 
 const LAND = 255;
@@ -90,21 +93,11 @@ export function rasterizeLand(features: CountryFeature[], width = 2048) {
     ctx.fill("evenodd");
   }
   const data = ctx.getImageData(0, 0, width, height).data;
-  const isLand = (lat: number, lng: number) => {
-    const x = Math.min(width - 1, Math.max(0, Math.floor((lng + 180) * sx)));
-    const y = Math.min(height - 1, Math.max(0, Math.floor((90 - lat) * sy)));
-    return data[(y * width + x) * 4] > (LAND + OCEAN) / 2;
-  };
-  return { canvas, data, isLand };
+  return { canvas, data };
 }
 
 /** Colours the land mask with the theme's ocean / land greys (sRGB texture, 8 MB on the GPU). */
-export function landTexture(
-  land: { canvas: HTMLCanvasElement; data: Uint8ClampedArray },
-  ocean: string,
-  ground: string,
-  renderer: THREE.WebGLRenderer,
-) {
+export function landTexture(land: { canvas: HTMLCanvasElement; data: Uint8ClampedArray }, ocean: string, ground: string, renderer: THREE.WebGLRenderer) {
   const { width, height } = land.canvas;
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -133,69 +126,6 @@ export function landTexture(
   tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   tex.needsUpdate = true;
   return tex;
-}
-
-/* ------------------------------------------------------------------------------------ */
-/* Dotted land                                                                           */
-/* ------------------------------------------------------------------------------------ */
-
-const DOT_VERT = /* glsl */ `
-uniform float uSize;
-uniform float uBufferH;
-varying float vFade;
-void main() {
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  gl_Position = projectionMatrix * mv;
-  // world-space diameter → pixels (perspective-correct, independent of DPR)
-  gl_PointSize = max(1.0, uSize * uBufferH * 0.5 * projectionMatrix[1][1] / -mv.z);
-  vec3 n = normalize(position);
-  vec3 v = normalize(cameraPosition - position);
-  vFade = smoothstep(0.0, 0.35, dot(n, v));
-}`;
-
-const DOT_FRAG = /* glsl */ `
-uniform vec3 uColor;
-uniform float uOpacity;
-varying float vFade;
-void main() {
-  float d = length(gl_PointCoord - 0.5);
-  float a = (1.0 - smoothstep(0.32, 0.5, d)) * uOpacity * vFade;
-  if (a < 0.01) discard;
-  gl_FragColor = vec4(uColor, a);
-}`;
-
-export function buildDots(isLand: (lat: number, lng: number) => boolean, stepDeg = 0.5) {
-  const pos: number[] = [];
-  const v = new THREE.Vector3();
-  for (let lat = -89.75; lat <= 89.75; lat += stepDeg) {
-    const n = Math.max(1, Math.round((360 * Math.cos(lat * D2R)) / stepDeg));
-    // stagger every other ring for an even, organic distribution
-    const offset = (Math.round((lat + 90) / stepDeg) % 2) * 0.5;
-    for (let i = 0; i < n; i++) {
-      const lng = -180 + ((i + offset) * 360) / n;
-      if (!isLand(lat, lng)) continue;
-      toXYZ(lat, lng, R * 1.0025, v);
-      pos.push(v.x, v.y, v.z);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  geo.computeBoundingSphere();
-  const mat = new THREE.ShaderMaterial({
-    vertexShader: DOT_VERT,
-    fragmentShader: DOT_FRAG,
-    transparent: true,
-    depthWrite: false,
-    uniforms: {
-      uSize: { value: stepDeg * D2R * R * 0.42 },
-      uBufferH: { value: 800 },
-      uColor: { value: new THREE.Color("#ffffff") },
-      uOpacity: { value: 0.6 },
-    },
-  });
-  const pts = new THREE.Points(geo, mat);
-  pts.renderOrder = -3;
-  return pts;
 }
 
 /* ------------------------------------------------------------------------------------ */
@@ -414,8 +344,12 @@ export function buildLabels(features: CountryFeature[], fontFamily: string, rend
     const w = h * aspect;
 
     toXYZ(ly, lx, rr, c);
-    toXYZ(ly, lx + 0.01, rr, e).sub(c).normalize(); // east
-    toXYZ(ly + 0.01, lx, rr, n).sub(c).normalize(); // north
+    toXYZ(ly, lx + 0.01, rr, e)
+      .sub(c)
+      .normalize(); // east
+    toXYZ(ly + 0.01, lx, rr, n)
+      .sub(c)
+      .normalize(); // north
     if (ly > 89.9) n.set(0, 0, 1);
 
     const base = pos.length / 3;

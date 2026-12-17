@@ -18,12 +18,12 @@ export const viewport: Viewport = {
   ],
 };
 
-/** Applies the saved theme before paint (dark is the default). */
-const themeScript = `try{var t=localStorage.getItem('wdh-theme');document.documentElement.dataset.theme=(t==='light'||t==='dark')?t:'dark'}catch(e){document.documentElement.dataset.theme='dark'}`;
+/** Applies the saved theme and accent colour before paint (dark and blue are the defaults). */
+const themeScript = `(function(d){try{var t=localStorage.getItem('wdh-theme'),a=localStorage.getItem('wdh-accent');d.dataset.theme=(t==='light'||t==='dark')?t:'dark';d.dataset.accent=(a==='red'||a==='blue')?a:'blue'}catch(e){d.dataset.theme='dark';d.dataset.accent='blue'}})(document.documentElement)`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="pt-BR" data-theme="dark" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} h-full`}>
+    <html lang="pt-BR" data-theme="dark" data-accent="blue" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} h-full`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
