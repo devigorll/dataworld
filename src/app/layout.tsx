@@ -9,6 +9,8 @@ export const metadata: Metadata = {
   title: "World Data Hub — central global de dados abertos",
   description:
     "Explore indicadores e conjuntos de dados públicos de qualquer país em um globo 3D, com fontes como World Bank, Our World in Data, IMF, OMS, IBGE, Banco Central, Eurostat e OCDE.",
+  applicationName: "World Data Hub",
+  appleWebApp: { title: "Data Hub", statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = {
